@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Linq;
+using System.Buffers;
 using System.Runtime.InteropServices;
 
 namespace Soenneker.OpenZl.Runner.Utils;
@@ -47,17 +47,30 @@ internal static unsafe class NativeSmoke
                 Check(Load<Select>("ZL_Compressor_selectStartingGraphID")(compressor, 13));
                 Check(Load<Reference>("ZL_CCtx_refCompressor")(cctx, compressor));
                 Check(Load<SetParameter>("ZL_CCtx_setParameter")(cctx, 4, 27));
-                byte[] input = Enumerable.Range(0, 65536).Select(i => (byte)(i % 251)).ToArray();
-                byte[] encoded = new byte[131072], decoded = new byte[input.Length];
-                fixed (byte* src = input, dst = encoded, output = decoded)
+                const int sizeBytes = 65536;
+                byte[] scratch = ArrayPool<byte>.Shared.Rent(4 * sizeBytes);
+                try
                 {
-                    nuint size =
-                        Check(Load<Codec>("ZL_CCtx_compress")(cctx, dst, (nuint)encoded.Length, src,
-                            (nuint)input.Length));
-                    nuint restored =
-                        Check(Load<Codec>("ZL_DCtx_decompress")(dctx, output, (nuint)decoded.Length, dst, size));
-                    if (restored != (nuint)input.Length || !input.AsSpan().SequenceEqual(decoded))
-                        throw new InvalidDataException("Native OpenZL round trip failed.");
+                    Span<byte> input = scratch.AsSpan(0, sizeBytes);
+                    Span<byte> decoded = scratch.AsSpan(sizeBytes, sizeBytes);
+                    Span<byte> encoded = scratch.AsSpan(2 * sizeBytes, 2 * sizeBytes);
+                    for (int i = 0; i < input.Length; i++) input[i] = (byte)(i % 251);
+                    decoded.Clear();
+
+                    fixed (byte* src = input, dst = encoded, output = decoded)
+                    {
+                        nuint size =
+                            Check(Load<Codec>("ZL_CCtx_compress")(cctx, dst, (nuint)encoded.Length, src,
+                                (nuint)input.Length));
+                        nuint restored =
+                            Check(Load<Codec>("ZL_DCtx_decompress")(dctx, output, (nuint)decoded.Length, dst, size));
+                        if (restored != (nuint)input.Length || !input.SequenceEqual(decoded))
+                            throw new InvalidDataException("Native OpenZL round trip failed.");
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(scratch);
                 }
 
                 foreach (string export in new[]

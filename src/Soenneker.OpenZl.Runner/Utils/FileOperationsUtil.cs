@@ -73,7 +73,7 @@ public sealed class FileOperationsUtil(
         }
 
         var version = $"{Component("MAJOR")}.{Component("MINOR")}.{Component("PATCH")}";
-        var configure = new List<string>
+        var configure = new List<string>(24)
         {
             "-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DOPENZL_BUILD_TESTS=OFF",
             "-DOPENZL_BUILD_EXAMPLES=OFF", "-DOPENZL_BUILD_SHARED_LIBS=ON", "-DBUILD_SHARED_LIBS=ON",
