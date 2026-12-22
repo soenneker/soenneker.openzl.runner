@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
+using Soenneker.Utils.PooledStringBuilders;
 
 namespace Soenneker.OpenZl.Runner.Utils;
 
@@ -9,27 +9,42 @@ internal static class ProcessArguments
     public static string Join(IEnumerable<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        var builder = new StringBuilder(128);
+        using var builder = new PooledStringBuilder(stackalloc char[256]);
         foreach (string value in arguments)
         {
-            if (value.Contains('\0')) throw new ArgumentException("An argument contains a null character.");
-            if (builder.Length != 0) builder.Append(' ');
+            ReadOnlySpan<char> remaining = value.AsSpan(0, value.Length);
+            if (builder.Length != 0)
+                builder.Append(' ');
             builder.Append('"');
 
-            int start = 0;
-            for (int i = 0; i < value.Length; i++)
+            int index;
+            while ((index = remaining.IndexOfAny('"', '\0')) >= 0)
             {
-                if (value[i] != '"') continue;
-                int slashes = 0;
-                while (i > start + slashes && value[i - slashes - 1] == '\\') slashes++;
-                builder.Append(value, start, i - start).Append('\\', slashes + 1).Append('"');
-                start = i + 1;
+                if (remaining[index] == '\0')
+                    throw new ArgumentException("An argument contains a null character.");
+
+                ReadOnlySpan<char> prefix = remaining[..index];
+                builder.Append(prefix);
+                builder.Append('\\', CountTrailingSlashes(prefix) + 1);
+                builder.Append('"');
+                remaining = remaining[(index + 1)..];
             }
 
-            int trailing = 0;
-            while (value.Length > start + trailing && value[value.Length - trailing - 1] == '\\') trailing++;
-            builder.Append(value, start, value.Length - start).Append('\\', trailing).Append('"');
+            builder.Append(remaining);
+            int trailing = CountTrailingSlashes(remaining);
+            if (trailing != 0)
+                builder.Append('\\', trailing);
+            builder.Append('"');
         }
+
         return builder.ToString();
+    }
+
+    private static int CountTrailingSlashes(ReadOnlySpan<char> value)
+    {
+        int end = value.Length;
+        while (end > 0 && value[end - 1] == '\\')
+            end--;
+        return value.Length - end;
     }
 }
